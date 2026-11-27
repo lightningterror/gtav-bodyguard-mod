@@ -73,7 +73,6 @@ namespace
 		bool rappel = false;        // rappel order active
 		bool ropeRetried = false;
 		Vector3 gotoPos;
-		bool gotoFast = false;
 	};
 
 	enum class TPhase { None, Inbound, Landed, Flying, Landing, Leaving };
@@ -1397,6 +1396,7 @@ namespace Heli
 	void Rappel()
 	{
 		Ped player = PLAYER::PLAYER_PED_ID();
+		// Don't rappel while the player or their vehicle is airborne.
 		bool airborne = ENTITY::IS_ENTITY_IN_AIR(player)
 			|| (PED::IS_PED_IN_ANY_VEHICLE(player, FALSE) && ENTITY::IS_ENTITY_IN_AIR(PED::GET_VEHICLE_PED_IS_IN(player, FALSE)));
 		if (PED::IS_PED_IN_FLYING_VEHICLE(player) || airborne)
@@ -1404,6 +1404,57 @@ namespace Heli
 			Notify("~r~Bodyguards:~s~ can't rappel while you're in the air.");
 			return;
 		}
+		// Block rappelling if any promoted bodyguard is waiting
+		// for an available player-group slot.
+		for (const auto& g : Guards::All())
+		{
+			if (g.role == Role::Bodyguard &&
+				g.state == GuardState::Holding)
+			{
+				Notify("~r~Bodyguards:~s~ rappel blocked - guards are waiting for group slots.");
+				return;
+			}
+		}
+		// Don't start another deployment while a previous
+		// rappel deployment or rope descent is still active.
+		bool rappelBusy = !s_rappellers.empty();
+
+		for (const auto& h : s_helis)
+		{
+			if (h.rappel)
+			{
+				rappelBusy = true;
+				break;
+			}
+		}
+		if (rappelBusy)
+		{
+			Notify("~r~Bodyguards:~s~ rappel already in progress.");
+			return;
+		}
+		// Count all crew that would be deployed.
+		int crewToDeploy = 0;
+
+		for (const auto& h : s_helis)
+		{
+			if (h.mode == HeliMode::Leaving || h.crew.empty())
+				continue;
+			crewToDeploy += (int)h.crew.size();
+		}
+		if (crewToDeploy == 0)
+		{
+			Notify("~r~Bodyguards:~s~ no heli guards to rappel.");
+			return;
+		}
+		// Make sure there is enough group capacity for the
+		// entire deployment, not just the first helicopter.
+		const int availableSlots = Guards::MAX_GUARDS - Guards::GroupCount();
+		if (availableSlots <= 0)
+		{
+			Notify("~r~Bodyguards:~s~ group is full. Rappel blocked.");
+			return;
+		}
+		// All checks passed: start the rappel deployment.
 		int n = 0;
 		for (auto& h : s_helis)
 		{
