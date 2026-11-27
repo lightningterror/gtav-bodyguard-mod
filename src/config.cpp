@@ -19,6 +19,7 @@ std::vector<NamedItem> g_weapons = {
 	{ "Pistol", "WEAPON_PISTOL" },
 	{ "Combat Pistol", "WEAPON_COMBATPISTOL" },
 	{ "SMG", "WEAPON_SMG" },
+	{ "Micro SMG", "WEAPON_MICROSMG" },
 	{ "Carbine Rifle", "WEAPON_CARBINERIFLE" },
 	{ "Assault Rifle", "WEAPON_ASSAULTRIFLE" },
 	{ "Pump Shotgun", "WEAPON_PUMPSHOTGUN" },
@@ -116,7 +117,7 @@ void LoadConfig(HMODULE module)
 	if (!customModel.empty())
 		g_guardModels.push_back({ "Custom (" + customModel + ")", customModel });
 	c.modelIndex = FindIndex(g_guardModels, ReadString("Guards", "DefaultModel", "s_m_m_highsec_01"), 0);
-	c.weaponIndex = FindIndex(g_weapons, ReadString("Guards", "DefaultWeapon", "WEAPON_CARBINERIFLE"), 3);
+	c.weaponIndex = FindIndex(g_weapons, ReadString("Guards", "DefaultWeapon", "WEAPON_MICROSMG"), 3);
 	c.accuracy = std::clamp(ReadInt("Guards", "Accuracy", 60), 0, 100);
 	c.health = std::max(ReadInt("Guards", "Health", 300), 101);
 	c.armour = std::clamp(ReadInt("Guards", "Armour", 100), 0, 100);
