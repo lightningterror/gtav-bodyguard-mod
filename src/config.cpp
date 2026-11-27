@@ -34,6 +34,7 @@ std::vector<NamedItem> g_escortModels = {
 	{ "Baller", "baller" },
 	{ "Cavalcade", "cavalcade2" },
 	{ "FIB SUV", "fbi2" },
+	{ "Baller LE LWB Armored", "baller6" },
 };
 
 static std::string s_iniPath;
@@ -131,7 +132,7 @@ void LoadConfig(HMODULE module)
 	std::string customEscort = ReadString("Vehicles", "CustomEscortModel", "");
 	if (!customEscort.empty())
 		g_escortModels.push_back({ "Custom (" + customEscort + ")", customEscort });
-	c.escortModelIndex = FindIndex(g_escortModels, ReadString("Vehicles", "EscortModel", "granger"), 0);
+	c.escortModelIndex = FindIndex(g_escortModels, ReadString("Vehicles", "EscortModel", "baller6"), 4);
 	c.catchUpTeleport = ReadBool("Vehicles", "CatchUpTeleport", true);
 	c.catchUpDistance = (float)std::max(ReadInt("Vehicles", "CatchUpDistance", 200), 50);
 	c.drivingStyle = ReadInt("Vehicles", "DrivingStyle", 1074528293);

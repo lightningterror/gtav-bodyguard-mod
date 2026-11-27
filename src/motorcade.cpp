@@ -139,7 +139,7 @@ namespace
 	int s_leadCount = 1;
 	int s_rearCount = 1;
 	int s_perCar = 3;
-	int s_carModel = 0;
+	int s_carModel = 4;
 	int s_crewModel = 0;
 	int s_hurryMode = HURRY_AUTO;
 	int s_driveFormation = LEAD_TO_WAYPOINT;
@@ -1553,7 +1553,7 @@ namespace Motorcade
 		s_leadCount = std::clamp(ReadInt("Motorcade", "LeadCars", 1), 0, 2);
 		s_rearCount = std::clamp(ReadInt("Motorcade", "RearCars", 1), 0, 2);
 		s_perCar = std::clamp(ReadInt("Motorcade", "GuardsPerCar", 3), 2, 4);
-		s_carModel = FindIndex(g_escortModels, ReadString("Motorcade", "CarModel", "granger"), 0);
+		s_carModel = FindIndex(g_escortModels, ReadString("Motorcade", "CarModel", "baller6"), 4);
 		std::string hurry = Upper(ReadString("Motorcade", "Hurry", "Auto"));
 		s_hurryMode = hurry == "ON" ? HURRY_ON : hurry == "OFF" ? HURRY_OFF : HURRY_AUTO;
 		std::string formation = Upper(ReadString("Motorcade", "DriveFormation", "LeadToWaypoint"));

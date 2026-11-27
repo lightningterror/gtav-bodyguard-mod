@@ -33,7 +33,7 @@ struct Config
 
 	// Vehicles
 	FollowMode followMode = FollowMode::Auto;
-	int escortModelIndex = 0;
+	int escortModelIndex = 4;
 	bool catchUpTeleport = true;
 	float catchUpDistance = 200.0f;
 	int drivingStyle = 1074528293; // "rushed": ignores lights, swerves around traffic
