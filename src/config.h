@@ -24,10 +24,10 @@ struct Config
 	int weaponIndex = 3;
 	int spawnCount = 1;
 	int accuracy = 60;
-	int health = 300;
+	int health = 170;
 	int armour = 100;
 	bool invincible = false;
-	bool infiniteAmmo = true;
+	bool infiniteAmmo = false;
 	bool blips = true;
 	bool dismissOnDeath = true;
 
