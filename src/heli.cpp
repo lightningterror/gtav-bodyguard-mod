@@ -73,6 +73,10 @@ namespace
 		bool rappel = false;        // rappel order active
 		bool ropeRetried = false;
 		Vector3 gotoPos;
+		bool gotoFast = false;
+		bool emergencyEvacuation = false;
+		DWORD groundedSince = 0;
+		bool pilotPromoted = false;
 	};
 
 	enum class TPhase { None, Inbound, Landed, Flying, Landing, Leaving };
@@ -560,12 +564,32 @@ namespace
 		h.mode = HeliMode::None;
 	}
 
+	void EvacuateHeliPed(Ped ped)
+	{
+		Guard* g = Guards::Find(ped);
+		if (!g || !IsAlive(ped))
+			return;
+
+		PED::SET_PED_COMBAT_ATTRIBUTES(ped, CA_LEAVE_VEHICLES, TRUE);
+
+		if (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE))
+		{
+			AI::TASK_LEAVE_ANY_VEHICLE(ped, 0, 0);
+			return;
+		}
+
+		Guards::Promote(ped);
+	}
+
 	// Returns false when the unit should be removed.
 	bool UpdateGuardHeli(GuardHeli& h, int slot)
 	{
-		bool dead = !ENTITY::DOES_ENTITY_EXIST(h.veh) || ENTITY::IS_ENTITY_DEAD(h.veh) || !VEHICLE::IS_VEHICLE_DRIVEABLE(h.veh, FALSE)
-			|| !Guards::Find(h.pilot) || !IsAlive(h.pilot);
-		if (dead)
+		bool missing = !ENTITY::DOES_ENTITY_EXIST(h.veh)
+			|| ENTITY::IS_ENTITY_DEAD(h.veh)
+			|| !Guards::Find(h.pilot)
+			|| !IsAlive(h.pilot);
+
+		if (missing)
 		{
 			if (h.mode != HeliMode::Leaving)
 				Notify("~r~Bodyguards:~s~ guard heli lost.");
@@ -578,6 +602,69 @@ namespace
 		h.lastPoll = Now();
 
 		PruneCrew(h);
+
+		if (!h.emergencyEvacuation)
+		{
+			bool grounded =
+				!ENTITY::IS_ENTITY_IN_AIR(h.veh) &&
+				ENTITY::GET_ENTITY_SPEED(h.veh) < 1.5f;
+
+			if (!VEHICLE::IS_VEHICLE_DRIVEABLE(h.veh, FALSE) && grounded)
+			{
+				if (h.groundedSince == 0)
+					h.groundedSince = Now();
+
+				if (Elapsed(h.groundedSince, 1500))
+				{
+					h.emergencyEvacuation = true;
+					Notify("~b~Bodyguards:~s~ guard heli damaged, evacuating.");
+
+					if (h.rappel)
+						EndRappel(h);
+
+					h.mode = HeliMode::None;
+
+					EvacuateHeliPed(h.pilot);
+
+					for (Ped p : h.crew)
+						EvacuateHeliPed(p);
+				}
+			}
+			else
+			{
+				h.groundedSince = 0;
+			}
+		}
+
+		if (h.emergencyEvacuation)
+		{
+			// Promote passengers after they have exited.
+			PruneCrew(h);
+
+			// Promote pilot once he has exited.
+			if (!h.pilotPromoted &&
+				Guards::Find(h.pilot) &&
+				IsAlive(h.pilot) &&
+				!PED::IS_PED_IN_ANY_VEHICLE(h.pilot, FALSE))
+			{
+				Guards::Promote(h.pilot);
+				h.pilotPromoted = true;
+			}
+
+			bool pilotStillInside =
+				Guards::Find(h.pilot) &&
+				IsAlive(h.pilot) &&
+				PED::IS_PED_IN_VEHICLE(h.pilot, h.veh, FALSE);
+
+			if (h.crew.empty() && !pilotStillInside)
+			{
+				ReleaseUnit(h);
+				return false;
+			}
+
+			return true;
+		}
+
 		Ped player = Player();
 
 		if (h.mode == HeliMode::Leaving)
