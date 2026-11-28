@@ -189,7 +189,7 @@ namespace
 				v = TakeParked(player, PARKED_REUSE_RADIUS);
 				spawned = v != 0;
 			}
-			if (!v && mode != FollowMode::EscortCar)
+			if (!v && mode != FollowMode::EscortCar && !Motorcade::IsActive())
 			{
 				v = FindNearbyCar(player, pv, NEARBY_RADIUS);
 				auto it = std::find(s_parked.begin(), s_parked.end(), v);
@@ -464,9 +464,11 @@ namespace Escort
 				s_inVehSince = Now();
 				s_spawnFailed = false;
 			}
-			// The motorcade already escorts this car (its rear cars take the spot behind): no escort cars.
+			// Motorcade replaces regular overflow only when NearbyCars is selected.
 			bool motorcadeCentre = pv == Motorcade::Centre();
-			if (!motorcadeCentre && Elapsed(s_inVehSince, GRACE_MS) && Elapsed(s_lastAssign, ASSIGN_INTERVAL_MS))
+			bool allowOverflow = !motorcadeCentre || g_cfg.followMode != FollowMode::NearbyCars;
+
+			if (allowOverflow && Elapsed(s_inVehSince, GRACE_MS) && Elapsed(s_lastAssign, ASSIGN_INTERVAL_MS))
 			{
 				s_lastAssign = Now();
 				AssignOverflow(player, pv);
