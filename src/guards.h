@@ -35,6 +35,12 @@ struct Guard
 	bool waitingDefending = false;
 
 	bool escortWasHolding = false;
+
+	DWORD lastPerimeterUpdate = 0;
+	Vector3 perimeterPosition{};
+	bool perimeterPositionAssigned = false;
+	Vector3 perimeterPlayerPosition{};
+	bool waitingMovingToPerimeter = false;
 };
 
 // NOTE: never keep a Guard* across frames or across calls that spawn/remove guards;

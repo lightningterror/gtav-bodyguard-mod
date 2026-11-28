@@ -11,9 +11,17 @@ static DWORD s_lastCatchUp = 0;
 static DWORD s_lastRejoin = 0;
 static DWORD s_lastFullNotify = 0;
 
+// Following guards enter patroling mode when the player is stationary for 3s.
+// Holding guards enter patroling mode after 3s idle activity.
 constexpr DWORD DEFENSIVE_DELAY_MS = 3000;
 constexpr float PLAYER_MOVE_SPEED = 0.5f;
 static DWORD s_stationarySince = 0;
+
+// Holding guards stay close to the main player group within range but not part of the main group.
+constexpr float WAITING_RADIUS = 40.0f;
+constexpr float WAITING_REPOSITION_DISTANCE = 12.0f;
+constexpr DWORD WAITING_UPDATE_INTERVAL = 2000;
+constexpr DWORD WAITING_IDLE_DELAY = 3000;
 
 constexpr float CATCH_UP_DIST = 250.0f;
 
@@ -145,6 +153,149 @@ namespace Guards
 		return n;
 	}
 
+	static void UpdateWaitingPerimeter()
+	{
+		Ped player = PLAYER::PLAYER_PED_ID();
+
+		if (!IsAlive(player))
+			return;
+
+		bool combatActive = Combat::IsActive();
+		bool playerOnFoot = PED::IS_PED_ON_FOOT(player);
+
+		Vector3 playerPos =
+			ENTITY::GET_ENTITY_COORDS(player, TRUE);
+
+		for (auto& g : s_guards)
+		{
+			if (g.role != Role::Bodyguard ||
+				g.state != GuardState::Holding ||
+				!IsAlive(g.ped))
+				continue;
+
+			if (!playerOnFoot || combatActive ||
+				!PED::IS_PED_ON_FOOT(g.ped) ||
+				g.target != 0)
+			{
+				g.waitingIdleSince = 0;
+				g.waitingDefending = false;
+				continue;
+			}
+
+			if (!Elapsed(g.lastPerimeterUpdate,
+				WAITING_UPDATE_INTERVAL))
+				continue;
+
+			g.lastPerimeterUpdate = Now();
+
+			Vector3 guardPos =
+				ENTITY::GET_ENTITY_COORDS(g.ped, TRUE);
+
+			// Detect actual player movement.
+			bool playerMovedAway =
+				!g.perimeterPositionAssigned ||
+				Dist(g.perimeterPlayerPosition, playerPos) > 12.0f;
+
+			if (playerMovedAway)
+			{
+				static int nextPosition = 0;
+
+				float angle =
+					(6.2831853f * (nextPosition++ % 8)) / 8.0f;
+
+				g.perimeterPosition =
+					ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(
+						player,
+						std::sin(angle) * WAITING_RADIUS,
+						std::cos(angle) * WAITING_RADIUS,
+						0.0f
+					);
+
+				g.perimeterPlayerPosition = playerPos;
+				g.perimeterPositionAssigned = true;
+
+				g.waitingDefending = false;
+				g.waitingIdleSince = 0;
+				g.waitingMovingToPerimeter = true;
+
+				AI::CLEAR_PED_TASKS(g.ped);
+
+				// Use GTA navigation rather than walking in a straight line.
+				AI::TASK_FOLLOW_NAV_MESH_TO_COORD(
+					g.ped,
+					g.perimeterPosition.x,
+					g.perimeterPosition.y,
+					g.perimeterPosition.z,
+					1.5f,
+					-1,
+					3.0f,
+					FALSE,
+					0.0f
+				);
+
+				continue;
+			}
+
+			float distance =
+				Dist(guardPos, g.perimeterPosition);
+
+			// Wait until the guard reaches the perimeter.
+			if (g.waitingMovingToPerimeter)
+			{
+				if (distance < 5.0f)
+				{
+					g.waitingMovingToPerimeter = false;
+					g.waitingIdleSince = Now();
+
+					AI::TASK_GUARD_CURRENT_POSITION(
+						g.ped,
+						15.0f,
+						10.0f,
+						TRUE
+					);
+				}
+
+				continue;
+			}
+
+			// If the guard somehow gets displaced, return him.
+			if (distance > 8.0f)
+			{
+				g.waitingDefending = false;
+				g.waitingIdleSince = 0;
+				g.waitingMovingToPerimeter = true;
+
+				AI::TASK_FOLLOW_NAV_MESH_TO_COORD(
+					g.ped,
+					g.perimeterPosition.x,
+					g.perimeterPosition.y,
+					g.perimeterPosition.z,
+					1.5f,
+					-1,
+					3.0f,
+					FALSE,
+					0.0f
+				);
+
+				continue;
+			}
+
+			// Begin native defensive patrol after 3 seconds.
+			if (!g.waitingDefending &&
+				Elapsed(g.waitingIdleSince, WAITING_IDLE_DELAY))
+			{
+				g.waitingDefending = true;
+
+				AI::TASK_GUARD_CURRENT_POSITION(
+					g.ped,
+					15.0f,
+					10.0f,
+					TRUE
+				);
+			}
+		}
+	}
+
 	static void AssignWaitingDefensivePosition(Guard& g)
 	{
 		if (!IsAlive(g.ped))
@@ -158,42 +309,6 @@ namespace Guards
 			10.0f,
 			TRUE
 		);
-	}
-
-	static void UpdateWaitingDefence()
-	{
-		bool combatActive = Combat::IsActive();
-
-		for (auto& g : s_guards)
-		{
-			if (g.role != Role::Bodyguard ||
-				g.state != GuardState::Holding ||
-				!IsAlive(g.ped))
-				continue;
-
-			// Reset when the guard is busy or in combat.
-			if (combatActive ||
-				!PED::IS_PED_ON_FOOT(g.ped) ||
-				g.target != 0)
-			{
-				g.waitingIdleSince = 0;
-				g.waitingDefending = false;
-				continue;
-			}
-
-			if (g.waitingIdleSince == 0)
-				g.waitingIdleSince = Now();
-
-			if (!g.waitingDefending &&
-				Elapsed(g.waitingIdleSince, DEFENSIVE_DELAY_MS))
-			{
-				g.waitingDefending = true;
-
-				// Assign an individual defensive position.
-				// Keep GuardState::Holding so group promotion still works.
-				AssignWaitingDefensivePosition(g);
-			}
-		}
 	}
 
 	void JoinGroup(Guard& g)
@@ -524,7 +639,7 @@ namespace Guards
 			}
 		}
 
-		UpdateWaitingDefence();
+		UpdateWaitingPerimeter();
 
 		CatchUpFollowers(player);
 	}

@@ -135,6 +135,11 @@ namespace
 		g.escortVeh = v;
 		g.needsRetask = false;
 
+		// Reset perimeter tracking while inside an escort vehicle.
+		g.perimeterPositionAssigned = false;
+		g.lastPerimeterUpdate = 0;
+		g.waitingMovingToPerimeter = false;
+
 		PED::SET_PED_COMBAT_ATTRIBUTES(
 			g.ped, CA_LEAVE_VEHICLES, FALSE
 		);
@@ -177,7 +182,12 @@ namespace
 				g->escortWasHolding = false;
 				g->state = GuardState::Holding;
 				g->escortVeh = 0;
-				g->waitingIdleSince = Now();
+
+				// Reset perimeter and patrol state.
+				g->waitingMovingToPerimeter = false;
+				g->perimeterPositionAssigned = false;
+				g->lastPerimeterUpdate = 0;
+				g->waitingIdleSince = 0;
 				g->waitingDefending = false;
 
 				AI::TASK_GUARD_CURRENT_POSITION(
