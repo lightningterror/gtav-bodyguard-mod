@@ -142,6 +142,57 @@ namespace Guards
 		return n;
 	}
 
+	static void AssignWaitingDefensivePosition(Guard& g)
+	{
+		if (!IsAlive(g.ped))
+			return;
+
+		g.waitingDefending = true;
+
+		AI::TASK_GUARD_CURRENT_POSITION(
+			g.ped,
+			15.0f,
+			10.0f,
+			TRUE
+		);
+	}
+
+	static void UpdateWaitingDefence()
+	{
+		bool combatActive = Combat::IsActive();
+
+		for (auto& g : s_guards)
+		{
+			if (g.role != Role::Bodyguard ||
+				g.state != GuardState::Holding ||
+				!IsAlive(g.ped))
+				continue;
+
+			// Reset when the guard is busy or in combat.
+			if (combatActive ||
+				!PED::IS_PED_ON_FOOT(g.ped) ||
+				g.target != 0)
+			{
+				g.waitingIdleSince = 0;
+				g.waitingDefending = false;
+				continue;
+			}
+
+			if (g.waitingIdleSince == 0)
+				g.waitingIdleSince = Now();
+
+			if (!g.waitingDefending &&
+				Elapsed(g.waitingIdleSince, DEFENSIVE_DELAY_MS))
+			{
+				g.waitingDefending = true;
+
+				// Assign an individual defensive position.
+				// Keep GuardState::Holding so group promotion still works.
+				AssignWaitingDefensivePosition(g);
+			}
+		}
+	}
+
 	void JoinGroup(Guard& g)
 	{
 		int group = PlayerGroup();
@@ -150,6 +201,8 @@ namespace Guards
 		PED::SET_GROUP_SEPARATION_RANGE(group, 9999.0f);
 		PED::SET_GROUP_FORMATION(group, 0);
 		PED::SET_PED_COMBAT_ATTRIBUTES(g.ped, CA_LEAVE_VEHICLES, TRUE);
+		g.waitingIdleSince = 0;
+		g.waitingDefending = false;
 		g.state = GuardState::Following;
 		g.escortVeh = 0;
 		g.driving = false;
@@ -258,6 +311,9 @@ namespace Guards
 		else
 		{
 			g->state = GuardState::Holding;
+			g->waitingIdleSince = Now();
+			g->waitingDefending = false;
+
 			AI::TASK_GUARD_CURRENT_POSITION(g->ped, 15.0f, 10.0f, TRUE);
 			if (Elapsed(s_lastFullNotify, 10000))
 			{
@@ -370,6 +426,9 @@ namespace Guards
 				LeaveGroup(g);
 				g.state = GuardState::Holding;
 
+				g.waitingIdleSince = Now();
+				g.waitingDefending = false;
+
 				AI::TASK_GUARD_CURRENT_POSITION(
 					g.ped,
 					15.0f,
@@ -433,6 +492,10 @@ namespace Guards
 				if (g.state == GuardState::Holding && GroupCount() < MAX_GUARDS)
 				{
 					AI::CLEAR_PED_TASKS(g.ped);
+
+					g.waitingIdleSince = 0;
+					g.waitingDefending = false;
+
 					JoinGroup(g);
 				}
 				if (g.state != GuardState::Following)
@@ -446,11 +509,17 @@ namespace Guards
 					{
 						LeaveGroup(g);
 						g.state = GuardState::Holding;
+
+						g.waitingIdleSince = Now();
+						g.waitingDefending = false;
+
 						AI::TASK_GUARD_CURRENT_POSITION(g.ped, 15.0f, 10.0f, TRUE);
 					}
 				}
 			}
 		}
+
+		UpdateWaitingDefence();
 
 		CatchUpFollowers(player);
 	}
