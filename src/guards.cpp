@@ -1,4 +1,5 @@
 #include "guards.h"
+#include "combat.h"
 #include "config.h"
 
 #include <algorithm>
@@ -9,6 +10,10 @@ static Ped s_lastPlayerPed = 0;
 static DWORD s_lastCatchUp = 0;
 static DWORD s_lastRejoin = 0;
 static DWORD s_lastFullNotify = 0;
+
+constexpr DWORD DEFENSIVE_DELAY_MS = 3000;
+constexpr float PLAYER_MOVE_SPEED = 0.5f;
+static DWORD s_stationarySince = 0;
 
 constexpr float CATCH_UP_DIST = 250.0f;
 
@@ -132,7 +137,7 @@ namespace Guards
 	{
 		int n = 0;
 		for (auto& g : s_guards)
-			if (g.role == Role::Bodyguard && (g.state == GuardState::Following || g.state == GuardState::Escorting))
+			if (g.role == Role::Bodyguard && (g.state == GuardState::Following || g.state == GuardState::Escorting || g.state == GuardState::Defending))
 				n++;
 		return n;
 	}
@@ -315,6 +320,64 @@ namespace Guards
 		s_lastCatchUp = 0;
 		s_lastRejoin = 0;
 		s_lastFullNotify = 0;
+		s_stationarySince = 0;
+	}
+
+	static void StartDefensiveFormation()
+	{
+		for (auto& g : s_guards)
+		{
+			if (g.role != Role::Bodyguard ||
+				g.state != GuardState::Following ||
+				!IsAlive(g.ped) ||
+				!PED::IS_PED_ON_FOOT(g.ped) ||
+				g.target != 0)
+				continue;
+
+			// Remove from group so group-follow AI doesn't override the guard task.
+			LeaveGroup(g);
+
+			g.state = GuardState::Defending;
+
+			AI::TASK_GUARD_CURRENT_POSITION(
+				g.ped,
+				15.0f,
+				10.0f,
+				TRUE
+			);
+		}
+	}
+
+	static void CancelDefensiveFormation(bool preserveTasks)
+	{
+		for (auto& g : s_guards)
+		{
+			if (g.role != Role::Bodyguard ||
+				g.state != GuardState::Defending)
+				continue;
+
+			if (!preserveTasks)
+				AI::CLEAR_PED_TASKS(g.ped);
+
+			// Restore normal player-group following.
+			JoinGroup(g);
+
+			int group = PlayerGroup();
+
+			// Handle a group that has become full while guards were defending.
+			if (!PED::IS_PED_GROUP_MEMBER(g.ped, group))
+			{
+				LeaveGroup(g);
+				g.state = GuardState::Holding;
+
+				AI::TASK_GUARD_CURRENT_POSITION(
+					g.ped,
+					15.0f,
+					10.0f,
+					TRUE
+				);
+			}
+		}
 	}
 
 	void Update()
@@ -333,6 +396,29 @@ namespace Guards
 		Ped player = PLAYER::PLAYER_PED_ID();
 		bool playerChanged = player != s_lastPlayerPed;
 		s_lastPlayerPed = player;
+
+		// Defensive formation: only when the player is stationary,
+		// on foot, and not involved in active combat.
+		bool stationary =
+			!playerChanged &&
+			PED::IS_PED_ON_FOOT(player) &&
+			ENTITY::GET_ENTITY_SPEED(player) < PLAYER_MOVE_SPEED;
+
+		bool combatActive = Combat::IsActive();
+
+		if (!stationary || combatActive)
+		{
+			s_stationarySince = 0;
+			CancelDefensiveFormation(combatActive);
+		}
+		else
+		{
+			if (s_stationarySince == 0)
+				s_stationarySince = Now();
+
+			if (Elapsed(s_stationarySince, DEFENSIVE_DELAY_MS))
+				StartDefensiveFormation();
+		}
 
 		// Group maintenance at most once a second (unless the player changed); a full group would
 		// otherwise make every guard re-join every frame.

@@ -422,6 +422,61 @@ namespace Combat
 		Notify("~b~Bodyguards:~s~ regrouping.");
 	}
 
+	bool IsActive()
+	{
+		// An explicit attack order is active.
+		if (HasOrder())
+			return true;
+
+		// A regular bodyguard already has a combat target.
+		for (const auto& g : Guards::All())
+		{
+			if (g.target != 0 && IsAlive(g.target))
+				return true;
+		}
+
+		// Also detect enemies currently fighting the player or guards,
+		// before auto-defend has assigned them as targets.
+		static DWORD lastScan = 0;
+		static bool cachedCombat = false;
+
+		if (!Elapsed(lastScan, 250))
+			return cachedCombat;
+
+		lastScan = Now();
+
+		Ped player = PLAYER::PLAYER_PED_ID();
+
+		static int arr[1024];
+		int count = worldGetAllPeds(arr, 1024);
+
+		for (int i = 0; i < count; i++)
+		{
+			Ped p = arr[i];
+
+			if (p == player || !IsAlive(p))
+				continue;
+
+			if (PED::IS_PED_IN_COMBAT(p, player))
+			{
+				cachedCombat = true;
+				return true;
+			}
+
+			for (const auto& g : Guards::All())
+			{
+				if (PED::IS_PED_IN_COMBAT(p, g.ped))
+				{
+					cachedCombat = true;
+					return true;
+				}
+			}
+		}
+
+		cachedCombat = false;
+		return false;
+	}
+
 	void Reset()
 	{
 		ClearOrderTarget();

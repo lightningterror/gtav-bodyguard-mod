@@ -17,6 +17,7 @@ enum class GuardState
 	Following, // in the player's ped group (on foot or in the player's vehicle)
 	Escorting, // removed from the group, riding in an escort vehicle
 	Holding,   // bodyguard outside the group (group was full); guards his position
+	Defending, // player's ped group automatically takes defensive positions after 3s out of combat on foot
 	Unit,      // non-bodyguard role, fully controlled by its owning module
 };
 

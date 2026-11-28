@@ -6,6 +6,7 @@ namespace Combat
 {
 	void AttackAimedTarget(); // hotkey / menu: attack whoever (or whatever vehicle) the player is aiming at
 	void Regroup();           // cancel all attacks, every unit returns to its normal task
+	bool IsActive();
 	void Reset();             // clear target state (used by Dismiss all)
 	void Update();
 	void Forget();            // drop all state, no natives (script restart; handles may be stale)
