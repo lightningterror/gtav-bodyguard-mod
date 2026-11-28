@@ -33,6 +33,8 @@ struct Guard
 	bool needsRetask = false; // set by Combat when it stands a unit ped down; the owning module reissues its task and clears it
 	DWORD waitingIdleSince = 0;
 	bool waitingDefending = false;
+
+	bool escortWasHolding = false;
 };
 
 // NOTE: never keep a Guard* across frames or across calls that spawn/remove guards;

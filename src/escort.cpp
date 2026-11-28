@@ -128,11 +128,16 @@ namespace
 
 	void StartEscorting(Guard& g, Vehicle v)
 	{
+		g.escortWasHolding = (g.state == GuardState::Holding);
+
 		Guards::LeaveGroup(g);
 		g.state = GuardState::Escorting;
 		g.escortVeh = v;
 		g.needsRetask = false;
-		PED::SET_PED_COMBAT_ATTRIBUTES(g.ped, CA_LEAVE_VEHICLES, FALSE);
+
+		PED::SET_PED_COMBAT_ATTRIBUTES(
+			g.ped, CA_LEAVE_VEHICLES, FALSE
+		);
 	}
 
 	// Commandeered street cars are never registry-tracked: released straight back to the game.
@@ -160,11 +165,31 @@ namespace
 			Guard* g = Guards::Find(r.ped);
 			if (!g || !IsAlive(r.ped))
 				continue;
-			if (ENTITY::DOES_ENTITY_EXIST(car.veh) && PED::IS_PED_IN_VEHICLE(r.ped, car.veh, FALSE))
+
+			if (ENTITY::DOES_ENTITY_EXIST(car.veh) &&
+				PED::IS_PED_IN_VEHICLE(r.ped, car.veh, FALSE))
 				AI::TASK_LEAVE_VEHICLE(r.ped, car.veh, 0);
+
 			g->needsRetask = false;
-			Guards::JoinGroup(*g); // also clears g->driving
+
+			if (g->escortWasHolding)
+			{
+				g->escortWasHolding = false;
+				g->state = GuardState::Holding;
+				g->escortVeh = 0;
+				g->waitingIdleSince = Now();
+				g->waitingDefending = false;
+
+				AI::TASK_GUARD_CURRENT_POSITION(
+					g->ped, 15.0f, 10.0f, TRUE
+				);
+			}
+			else
+			{
+				Guards::JoinGroup(*g);
+			}
 		}
+
 		ReleaseVehicle(car);
 	}
 
@@ -173,9 +198,22 @@ namespace
 		// Ped handles, not Guard*: spawning a car may yield.
 		std::vector<Ped> overflow;
 		for (auto& g : Guards::All())
-			if (g.role == Role::Bodyguard && g.state == GuardState::Following && g.target == 0
-				&& !PED::IS_PED_IN_VEHICLE(g.ped, pv, TRUE))
-				overflow.push_back(g.ped);
+		{
+			if (g.role != Role::Bodyguard)
+				continue;
+
+			if (g.state != GuardState::Following &&
+				g.state != GuardState::Holding)
+				continue;
+
+			if (g.target != 0)
+				continue;
+
+			if (PED::IS_PED_IN_VEHICLE(g.ped, pv, TRUE))
+				continue;
+
+			overflow.push_back(g.ped);
+		}
 
 		FollowMode mode = g_cfg.followMode;
 		while (!overflow.empty())
@@ -228,7 +266,9 @@ namespace
 			for (size_t i = 0; i < take; i++)
 			{
 				Guard* g = Guards::Find(overflow[i]);
-				if (!g || !IsAlive(g->ped) || g->state != GuardState::Following)
+				if (!g || !IsAlive(g->ped) ||
+					(g->state != GuardState::Following &&
+						g->state != GuardState::Holding))
 					continue;
 				Rider r;
 				r.ped = g->ped;

@@ -137,7 +137,10 @@ namespace Guards
 	{
 		int n = 0;
 		for (auto& g : s_guards)
-			if (g.role == Role::Bodyguard && (g.state == GuardState::Following || g.state == GuardState::Escorting || g.state == GuardState::Defending))
+			if (g.role == Role::Bodyguard &&
+				(g.state == GuardState::Following ||
+					g.state == GuardState::Defending ||
+					(g.state == GuardState::Escorting && !g.escortWasHolding)))
 				n++;
 		return n;
 	}
@@ -201,6 +204,8 @@ namespace Guards
 		PED::SET_GROUP_SEPARATION_RANGE(group, 9999.0f);
 		PED::SET_GROUP_FORMATION(group, 0);
 		PED::SET_PED_COMBAT_ATTRIBUTES(g.ped, CA_LEAVE_VEHICLES, TRUE);
+		g.waitingIdleSince = 0;
+		g.escortWasHolding = false;
 		g.waitingIdleSince = 0;
 		g.waitingDefending = false;
 		g.state = GuardState::Following;
