@@ -15,4 +15,5 @@ namespace Combat
 	// chase or attack mode. Both 0 when there is no order.
 	Ped TargetPed();          // ped target (for a vehicle order: its current driver, may be 0)
 	Vehicle TargetVehicle();  // vehicle target, 0 for a ped order
+	Ped AutoDefendTarget();
 }

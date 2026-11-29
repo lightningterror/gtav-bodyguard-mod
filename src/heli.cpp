@@ -68,6 +68,7 @@ namespace
 		Entity taskTarget = 0;
 		DWORD lastTask = 0;
 		DWORD lastPoll = 0;
+		DWORD lastWeaponFire = 0;
 		DWORD lastTeleport = 0;
 		DWORD modeSince = 0;
 		bool rappel = false;        // rappel order active
@@ -597,6 +598,59 @@ namespace
 			return false;
 		}
 
+		// Fire only when the helicopter is facing the target.
+		if (h.mode == HeliMode::Attack &&
+			h.taskTarget != 0 &&
+			ENTITY::DOES_ENTITY_EXIST(h.taskTarget) &&
+			!ENTITY::IS_ENTITY_DEAD(h.taskTarget) &&
+			PED::IS_PED_IN_VEHICLE(h.pilot, h.veh, FALSE))
+		{
+			if (Elapsed(h.lastWeaponFire, 50))
+			{
+				h.lastWeaponFire = Now();
+
+				Vector3 heliPos = ENTITY::GET_ENTITY_COORDS(h.veh, TRUE);
+				Vector3 heliForward = ENTITY::GET_ENTITY_FORWARD_VECTOR(h.veh);
+				Vector3 targetPos = ENTITY::GET_ENTITY_COORDS(h.taskTarget, TRUE);
+
+				Vector3 toTarget = V3(
+					targetPos.x - heliPos.x,
+					targetPos.y - heliPos.y,
+					targetPos.z - heliPos.z
+				);
+
+				float len = sqrt(
+					toTarget.x * toTarget.x +
+					toTarget.y * toTarget.y +
+					toTarget.z * toTarget.z
+				);
+
+				if (len > 0.001f)
+				{
+					toTarget.x /= len;
+					toTarget.y /= len;
+					toTarget.z /= len;
+
+					float alignment =
+						heliForward.x * toTarget.x +
+						heliForward.y * toTarget.y +
+						heliForward.z * toTarget.z;
+
+					// Approximately 20-degree firing cone.
+					if (alignment > 0.94f)
+					{
+						VEHICLE::SET_VEHICLE_SHOOT_AT_TARGET(
+							h.pilot,
+							h.taskTarget,
+							targetPos.x,
+							targetPos.y,
+							targetPos.z
+						);
+					}
+				}
+			}
+		}
+
 		if (!Elapsed(h.lastPoll, POLL_MS))
 			return true;
 		h.lastPoll = Now();
@@ -701,6 +755,14 @@ namespace
 
 		Vehicle tv = Combat::TargetVehicle();
 		Ped tp = Combat::TargetPed();
+
+		// Fall back to autonomous defensive targeting when no manual order exists.
+		if (tv == 0 && (tp == 0 || !IsAlive(tp)))
+			tp = Combat::AutoDefendTarget();
+
+		if (tp != 0)
+			Notify("~r~Bodyguards:~s~ heli target acquired.");
+
 		bool attacking = tv != 0 || (tp != 0 && IsAlive(tp));
 		bool cruising = TransportCruising();
 
@@ -723,6 +785,21 @@ namespace
 				h.taskTarget = target;
 				h.lastTask = Now();
 			}
+			// Explicitly command the helicopter pilot to fire at the target.
+			if (ENTITY::DOES_ENTITY_EXIST(target))
+			{
+				Vector3 targetPos = ENTITY::GET_ENTITY_COORDS(target, TRUE);
+
+				VEHICLE::SET_VEHICLE_SHOOT_AT_TARGET(
+					h.pilot,
+					target,
+					targetPos.x,
+					targetPos.y,
+					targetPos.z
+				);
+				AI::CONTROL_MOUNTED_WEAPON(h.pilot);
+			}
+
 			return true;
 		}
 

@@ -36,6 +36,7 @@ namespace
 	bool s_defendPaused = false;  // auto-defend paused for REGROUP_PAUSE_MS after a regroup
 	size_t s_nextOccupant = 0;    // round-robin cursor
 	std::vector<Ped> s_handled;   // attackers whose damage to the player / a guard was already acted on
+	std::vector<Ped> s_autoDefendTargets;
 
 	bool HasOrder() { return s_order.ped != 0 || s_order.veh != 0; }
 
@@ -306,6 +307,17 @@ namespace
 			if (IsHostile(p, player))
 				hostiles.push_back(p);
 
+		// Share the current hostile list with modules such as guard helicopters.
+		s_autoDefendTargets = hostiles;
+
+		// Prefer enemies closest to the player.
+		std::sort(s_autoDefendTargets.begin(), s_autoDefendTargets.end(),
+			[ppos](Ped a, Ped b)
+			{
+				return Dist(ppos, ENTITY::GET_ENTITY_COORDS(a, TRUE)) <
+					Dist(ppos, ENTITY::GET_ENTITY_COORDS(b, TRUE));
+			});
+
 		// Our own guards' damage records are ours to clear.
 		for (auto& g : Guards::All())
 			ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(g.ped);
@@ -481,6 +493,7 @@ namespace Combat
 	{
 		ClearOrderTarget();
 		s_handled.clear();
+		s_autoDefendTargets.clear();
 	}
 
 	void Forget()
@@ -496,6 +509,7 @@ namespace Combat
 		s_defendPaused = false;
 		s_nextOccupant = 0;
 		s_handled.clear();
+		s_autoDefendTargets.clear();
 	}
 
 	Ped TargetPed()
@@ -507,6 +521,20 @@ namespace Combat
 			return occ.empty() ? 0 : occ[0];
 		}
 		return s_order.ped;
+	}
+
+	Ped AutoDefendTarget()
+	{
+		if (!g_cfg.autoDefend || s_defendPaused)
+			return 0;
+
+		for (Ped p : s_autoDefendTargets)
+		{
+			if (IsAlive(p))
+				return p;
+		}
+
+		return 0;
 	}
 
 	// 0 once the vehicle is wrecked, so nobody keeps chasing or attacking the wreck.
