@@ -1115,9 +1115,16 @@ namespace
 		Vehicle tv = Combat::TargetVehicle();
 		Ped tp = Combat::TargetPed();
 
-		// Fall back to autonomous defensive targeting when no manual order exists.
+		// Prioritize hostile helicopters when there is no manual attack order.
 		if (tv == 0 && (tp == 0 || !IsAlive(tp)))
-			tp = Combat::AutoDefendTarget();
+		{
+			Vehicle hostileHeli = Combat::AutoDefendHeliTarget();
+
+			if (hostileHeli != 0)
+				tv = hostileHeli;
+			else
+				tp = Combat::AutoDefendTarget();
+		}
 
 		// Limit attacking to annihilator only as it has pilot weapons.
 		bool isAnnihilator =

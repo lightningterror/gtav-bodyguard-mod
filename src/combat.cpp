@@ -537,6 +537,38 @@ namespace Combat
 		return 0;
 	}
 
+	Vehicle AutoDefendHeliTarget()
+	{
+		if (!g_cfg.autoDefend || s_defendPaused)
+			return 0;
+
+		Ped player = PLAYER::PLAYER_PED_ID();
+
+		// Hostile targets are already sorted by distance to the player.
+		for (Ped p : s_autoDefendTargets)
+		{
+			if (!IsAlive(p))
+				continue;
+
+			if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE))
+				continue;
+
+			Vehicle v = PED::GET_VEHICLE_PED_IS_IN(p, FALSE);
+
+			if (!IsAlive(v) || IsModVehicle(v, player))
+				continue;
+
+			Hash model = ENTITY::GET_ENTITY_MODEL(v);
+
+			if (!VEHICLE::IS_THIS_MODEL_A_HELI(model))
+				continue;
+
+			return v;
+		}
+
+		return 0;
+	}
+
 	// 0 once the vehicle is wrecked, so nobody keeps chasing or attacking the wreck.
 	Vehicle TargetVehicle() { return IsAlive(s_order.veh) ? s_order.veh : 0; }
 

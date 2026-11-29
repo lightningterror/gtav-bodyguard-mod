@@ -16,4 +16,5 @@ namespace Combat
 	Ped TargetPed();          // ped target (for a vehicle order: its current driver, may be 0)
 	Vehicle TargetVehicle();  // vehicle target, 0 for a ped order
 	Ped AutoDefendTarget();
+	Vehicle AutoDefendHeliTarget();
 }
