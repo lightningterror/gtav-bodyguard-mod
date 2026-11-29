@@ -99,6 +99,10 @@ namespace
 		// Helis land
 		Vector3 landingSpot;
 		DWORD landedSince = 0;
+		// Helis landed board, independant of escort heli
+		bool boardNotified = false;
+		bool playerBoarding = false;
+		DWORD boardingPauseSince = 0;
 	};
 
 	enum class TPhase { None, Inbound, Landed, Flying, Landing, Leaving };
@@ -736,10 +740,101 @@ namespace
 		Guards::Promote(ped);
 	}
 
+	void HandleGuardHeliBoarding(GuardHeli& h)
+	{
+		if (h.mode != HeliMode::Landed)
+			return;
+
+		Ped player = Player();
+
+		bool inside = PED::IS_PED_IN_VEHICLE(
+			player, h.veh, FALSE);
+
+		bool gettingIn =
+			PED::IS_PED_GETTING_INTO_A_VEHICLE(player);
+
+		// Pause the landing timer while the player enters.
+		if (gettingIn && !inside)
+		{
+			if (!h.playerBoarding)
+			{
+				h.playerBoarding = true;
+				h.boardingPauseSince = Now();
+			}
+
+			return;
+		}
+
+		// Resume the timer after boarding finishes.
+		if (h.playerBoarding)
+		{
+			if (inside)
+				h.landedSince = Now();
+			else
+				h.landedSince += Now() - h.boardingPauseSince;
+
+			h.playerBoarding = false;
+		}
+
+		if (inside)
+		{
+			h.boardNotified = false;
+			return;
+		}
+
+		if (!Vehicles::ShouldHandleEnter(h.veh, BOARD_DIST))
+		{
+			if (EntityDist(h.veh, player) > BOARD_NOTICE_RESET_DIST)
+				h.boardNotified = false;
+
+			return;
+		}
+
+		if (!h.boardNotified)
+		{
+			h.boardNotified = true;
+			Notify("~b~Bodyguards:~s~ heli press ~INPUT_ENTER~ to board the guard heli.");
+		}
+
+		CONTROLS::DISABLE_CONTROL_ACTION(
+			0, CONTROL_ENTER, TRUE);
+
+		if (!CONTROLS::IS_DISABLED_CONTROL_JUST_PRESSED(
+			0, CONTROL_ENTER))
+			return;
+
+		int passengers =
+			VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(h.veh);
+
+		const int preferredSeats[] = { 1, 2, 0 };
+
+		int seat = -2;
+
+		for (int s : preferredSeats)
+		{
+			if (s < passengers &&
+				VEHICLE::IS_VEHICLE_SEAT_FREE(h.veh, s))
+			{
+				seat = s;
+				break;
+			}
+		}
+
+		if (seat == -2)
+		{
+			Notify("~r~Bodyguards:~s~ heli no free passenger seat.");
+			return;
+		}
+
+		AI::TASK_ENTER_VEHICLE(
+			player, h.veh, 10000, seat, 1.0f, 1, 0);
+	}
+
 	void UpdateGuardLanding(GuardHeli& h)
 	{
 		if (h.mode == HeliMode::Landing)
 		{
+			VEHICLE::SET_VEHICLE_DOORS_LOCKED(h.veh, DOORS_UNLOCKED);
 			if (Elapsed(h.modeSince, 3000) && IsLanded(h.veh))
 			{
 				h.mode = HeliMode::Landed;
@@ -754,7 +849,7 @@ namespace
 				h.mode = HeliMode::None;
 				h.lastTask = 0;
 
-				Notify("~r~Bodyguards:~s~ landing timed out.");
+				Notify("~r~Bodyguards:~s~ heli landing timed out.");
 				return;
 			}
 
@@ -900,6 +995,8 @@ namespace
 				}
 			}
 		}
+
+		HandleGuardHeliBoarding(h);
 
 		if (!Elapsed(h.lastPoll, POLL_MS))
 			return true;
@@ -1082,6 +1179,10 @@ namespace
 			}
 			return true;
 		}
+
+		// Don't circle while the player is aboard.
+		if (PlayerInside(h.veh))
+			return true;
 
 		// Default: circle the player (or the vehicle he's in)
 		Ped cp = player;
