@@ -760,10 +760,14 @@ namespace
 		if (tv == 0 && (tp == 0 || !IsAlive(tp)))
 			tp = Combat::AutoDefendTarget();
 
-		if (tp != 0)
-			Notify("~r~Bodyguards:~s~ heli target acquired.");
+		// Limit attacking to annihilator only as it has pilot weapons.
+		bool isAnnihilator =
+			ENTITY::GET_ENTITY_MODEL(h.veh) ==
+			GAMEPLAY::GET_HASH_KEY("annihilator");
 
-		bool attacking = tv != 0 || (tp != 0 && IsAlive(tp));
+		bool attacking = isAnnihilator &&
+			(tv != 0 || (tp != 0 && IsAlive(tp)));
+
 		bool cruising = TransportCruising();
 
 		if (!attacking && !cruising && h.mode != HeliMode::Attack && h.mode != HeliMode::Formation
