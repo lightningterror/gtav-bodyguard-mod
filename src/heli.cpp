@@ -496,7 +496,7 @@ namespace
 		return added;
 	}
 
-	bool SpawnGuardHeli(const Vector3& pos, float heading)
+	bool SpawnGuardHeli(const Vector3& pos, float heading, const std::string& heliModel)
 	{
 		// Load the ped model first so the heli isn't left falling pilotless while it streams.
 		if (!LoadModel(Joaat(CrewModel())))
@@ -504,7 +504,7 @@ namespace
 			Notify("~r~Bodyguards:~s~ couldn't load model " + CrewModel());
 			return false;
 		}
-		Vehicle veh = Vehicles::SpawnHeliInAir(kGuardHeliModels[s_guardModel].name, pos, heading, 30.0f);
+		Vehicle veh = Vehicles::SpawnHeliInAir(heliModel, pos, heading, 30.0f);
 		if (!veh)
 			return false;
 		Vector3 below = pos;
@@ -528,7 +528,7 @@ namespace
 	}
 
 	// Spawns guard helis until `count` are on station. `origin` = spawn point of the first one.
-	int EnsureGuardHelis(int count, const Vector3& origin, float heading)
+	int EnsureGuardHelis(int count, const Vector3& origin, float heading, const std::string& heliModel)
 	{
 		int spawned = 0;
 		count = std::min(count, MAX_GUARD_HELIS);
@@ -538,7 +538,7 @@ namespace
 		{
 			float side = ActiveHeliCount() == 0 ? -30.0f : 30.0f;
 			Vector3 p = V3(origin.x + rx * side, origin.y + ry * side, origin.z);
-			if (!SpawnGuardHeli(p, heading))
+			if (!SpawnGuardHeli(p, heading, heliModel))
 				break;
 			spawned++;
 		}
@@ -1648,8 +1648,8 @@ namespace
 			Notify("~b~Bodyguards:~s~ guard helis already on station.");
 			return;
 		}
-		float heading = ENTITY::GET_ENTITY_HEADING(PlayerAnchor());
-		int n = EnsureGuardHelis(want, BehindPlayer(SPAWN_BACK, 0.0f, SPAWN_UP), heading);
+		const float heading = ENTITY::GET_ENTITY_HEADING(PlayerAnchor());
+		const int n = EnsureGuardHelis(want, BehindPlayer(SPAWN_BACK, 0.0f, SPAWN_UP), heading, kGuardHeliModels[s_guardModel].name);
 		if (n > 0)
 			Notify("~b~Bodyguards:~s~ " + std::to_string(n) + " guard heli(s) inbound.");
 	}
@@ -1811,7 +1811,10 @@ namespace
 		Notify("~b~Bodyguards:~s~ transport inbound - stand in an open area.");
 
 		if (needEscort)
-			EnsureGuardHelis(s_escortCount, escortFrom, escortHeading);
+		{
+			std::string escModel = kGuardHeliModels[s_guardModel].name;
+			EnsureGuardHelis(s_escortCount, escortFrom, escortHeading, escModel);
+		}
 	}
 
 	void LandNow()
