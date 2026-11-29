@@ -43,6 +43,12 @@ namespace
 	constexpr int DOORS_UNLOCKED = 1;
 	constexpr int DOORS_LOCKED = 2;
 
+	// Helis land
+	constexpr DWORD GUARD_LAND_WAIT_MS = 10000;
+	constexpr DWORD GUARD_LAND_TIMEOUT_MS = 45000;
+	constexpr float GUARD_LAND_SPACING = 28.0f;
+	constexpr float GUARD_LAND_CLEAR_RADIUS = 12.0f;
+
 	const std::vector<NamedItem> kGuardHeliModels = {
 		{ "Maverick", "maverick" },
 		{ "Police Maverick", "polmav" },
@@ -56,7 +62,19 @@ namespace
 		{ "SuperVolito", "supervolito" },
 	};
 
-	enum class HeliMode { None, Circle, Formation, Attack, RappelGoto, Rappelling, Leaving };
+	enum class HeliMode
+	{
+		None,
+		Circle,
+		Formation,
+		Attack,
+		RappelGoto,
+		Rappelling,
+		Landing,
+		Landed,
+		Takeoff,
+		Leaving
+	};
 
 	struct GuardHeli
 	{
@@ -78,6 +96,9 @@ namespace
 		bool emergencyEvacuation = false;
 		DWORD groundedSince = 0;
 		bool pilotPromoted = false;
+		// Helis land
+		Vector3 landingSpot;
+		DWORD landedSince = 0;
 	};
 
 	enum class TPhase { None, Inbound, Landed, Flying, Landing, Leaving };
@@ -286,6 +307,139 @@ namespace
 		if (Vehicles::GroundZ(p.x, p.y, z) && z < p.z + 1.0f)
 			return z;
 		return p.z - ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(v);
+	}
+
+	bool LandingAreaClear(const Vector3& spot)
+	{
+		// Check that the ground is reasonably level.
+		const float offsets[][2] = {
+			{ 10.0f, 0.0f },
+			{ -10.0f, 0.0f },
+			{ 0.0f, 10.0f },
+			{ 0.0f, -10.0f }
+		};
+
+		for (const auto& o : offsets)
+		{
+			float z;
+			if (!Vehicles::GroundZ(spot.x + o[0], spot.y + o[1], z))
+				return false;
+
+			if (std::fabs(z - spot.z) > 2.5f)
+				return false;
+		}
+
+		// Check the helicopter's clearance above the landing area.
+		int handle = invoke<int>(
+			0x28579D1B8F8AAC80,
+			spot.x, spot.y, spot.z + 14.0f,
+			spot.x, spot.y, spot.z + 30.0f,
+			GUARD_LAND_CLEAR_RADIUS,
+			83, 0, 7
+		);
+
+		if (handle == 0)
+			return false;
+
+		BOOL hit = FALSE;
+		Vector3 end = V3(0, 0, 0);
+		Vector3 normal = V3(0, 0, 0);
+		Entity hitEntity = 0;
+
+		int result = 0;
+
+		for (int i = 0; i < 20; i++)
+		{
+			result = invoke<int>(
+				0x3D87450E15D98694,
+				handle, &hit, &end, &normal, &hitEntity
+			);
+
+			if (result != 1)
+				break;
+
+			WAIT(0);
+		}
+
+		return result == 2 && !hit;
+	}
+
+	bool GetGuardLandingSpot(
+		const Vector3& center,
+		float dx,
+		float dy,
+		Vector3& result)
+	{
+		float z;
+
+		if (!Vehicles::GroundZ(
+			center.x + dx,
+			center.y + dy,
+			z))
+			return false;
+
+		result = V3(center.x + dx, center.y + dy, z);
+
+		return LandingAreaClear(result);
+	}
+
+	int FindGuardLandingSpots(
+		int count,
+		Vector3 spots[2])
+	{
+		Vector3 center = Pos(PlayerAnchor());
+
+		constexpr float PI = 3.14159265f;
+
+		// Try eight different landing orientations.
+		for (int i = 0; i < 8; i++)
+		{
+			float angle = i * PI / 4.0f;
+
+			float dx = std::cos(angle) * GUARD_LAND_SPACING;
+			float dy = std::sin(angle) * GUARD_LAND_SPACING;
+
+			Vector3 a, b;
+
+			if (!GetGuardLandingSpot(center, dx, dy, a))
+				continue;
+
+			if (count == 1)
+			{
+				spots[0] = a;
+				return 1;
+			}
+
+			if (GetGuardLandingSpot(center, -dx, -dy, b))
+			{
+				spots[0] = a;
+				spots[1] = b;
+				return 2;
+			}
+		}
+
+		// If two positions aren't available, try finding one.
+		if (count == 2)
+		{
+			for (int i = 0; i < 8; i++)
+			{
+				float angle = i * PI / 4.0f;
+
+				Vector3 a;
+
+				if (GetGuardLandingSpot(
+					center,
+					std::cos(angle) * GUARD_LAND_SPACING,
+					std::sin(angle) * GUARD_LAND_SPACING,
+					a))
+				{
+					spots[0] = a;
+					return 1;
+				}
+			}
+		}
+
+		return 0;
 	}
 
 	// Transport is cruising (not in its final approach / on the ground): escorts fly formation.
@@ -582,6 +736,102 @@ namespace
 		Guards::Promote(ped);
 	}
 
+	void UpdateGuardLanding(GuardHeli& h)
+	{
+		if (h.mode == HeliMode::Landing)
+		{
+			if (Elapsed(h.modeSince, 3000) && IsLanded(h.veh))
+			{
+				h.mode = HeliMode::Landed;
+				h.landedSince = Now();
+
+				Notify("~b~Bodyguards:~s~ heli landed.");
+				return;
+			}
+
+			if (Elapsed(h.modeSince, GUARD_LAND_TIMEOUT_MS))
+			{
+				h.mode = HeliMode::None;
+				h.lastTask = 0;
+
+				Notify("~r~Bodyguards:~s~ landing timed out.");
+				return;
+			}
+
+			if (h.lastTask == 0 || Elapsed(h.lastTask, REFRESH_MS))
+			{
+				HeliMission(
+					h.pilot, h.veh, 0, 0,
+					h.landingSpot,
+					Vehicles::HELI_LAND,
+					25.0f, 5.0f, 40, 0,
+					HELI_FLAG_LAND_ON_ARRIVAL
+				);
+
+				h.lastTask = Now();
+			}
+
+			return;
+		}
+
+		if (h.mode == HeliMode::Landed)
+		{
+			if (!IsLanded(h.veh))
+			{
+				h.mode = HeliMode::Landing;
+				h.modeSince = Now();
+				h.lastTask = 0;
+				return;
+			}
+
+			if (Elapsed(h.landedSince, GUARD_LAND_WAIT_MS))
+			{
+				Vector3 takeoff = h.landingSpot;
+				takeoff.z += 80.0f;
+
+				HeliMission(
+					h.pilot, h.veh, 0, 0,
+					takeoff,
+					Vehicles::HELI_GOTO,
+					30.0f, 10.0f, 80, 25
+				);
+
+				h.mode = HeliMode::Takeoff;
+				h.modeSince = Now();
+				h.lastTask = Now();
+			}
+
+			return;
+		}
+
+		if (h.mode == HeliMode::Takeoff)
+		{
+			if (ENTITY::IS_ENTITY_IN_AIR(h.veh) ||
+				ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(h.veh) > 20.0f)
+			{
+				h.mode = HeliMode::None;
+				h.taskTarget = 0;
+				h.lastTask = 0;
+				return;
+			}
+
+			if (Elapsed(h.lastTask, REFRESH_MS))
+			{
+				Vector3 takeoff = h.landingSpot;
+				takeoff.z += 80.0f;
+
+				HeliMission(
+					h.pilot, h.veh, 0, 0,
+					takeoff,
+					Vehicles::HELI_GOTO,
+					30.0f, 10.0f, 80, 25
+				);
+
+				h.lastTask = Now();
+			}
+		}
+	}
+
 	// Returns false when the unit should be removed.
 	bool UpdateGuardHeli(GuardHeli& h, int slot)
 	{
@@ -743,13 +993,25 @@ namespace
 			// Re-issue without restarting the rappel approach timer.
 			if (h.rappel)
 				h.lastTask = 0;
-			else
+			else if (h.mode != HeliMode::Landing &&
+				h.mode != HeliMode::Landed &&
+				h.mode != HeliMode::Takeoff)
+			{
 				h.mode = HeliMode::None;
+			}
 		}
 
 		if (h.rappel)
 		{
 			UpdateRappel(h);
+			return true;
+		}
+
+		if (h.mode == HeliMode::Landing ||
+			h.mode == HeliMode::Landed ||
+			h.mode == HeliMode::Takeoff)
+		{
+			UpdateGuardLanding(h);
 			return true;
 		}
 
@@ -1215,6 +1477,61 @@ namespace
 
 	// ---- menu actions ----
 
+	void LandGuardHelis()
+	{
+		std::vector<size_t> active;
+
+		for (size_t i = 0; i < s_helis.size(); i++)
+		{
+			GuardHeli& h = s_helis[i];
+
+			if (h.mode == HeliMode::Leaving)
+				continue;
+
+			if (h.rappel || RopeBusy(h.veh))
+			{
+				Notify("~r~Bodyguards:~s~ finish rappelling first.");
+				return;
+			}
+
+			active.push_back(i);
+		}
+
+		if (active.empty())
+		{
+			Notify("~r~Bodyguards:~s~ no guard helis available.");
+			return;
+		}
+
+		Vector3 spots[2];
+
+		int assigned = FindGuardLandingSpots(
+			(int)active.size(), spots);
+
+		if (assigned == 0)
+		{
+			Notify("~r~Bodyguards:~s~ no suitable landing area found.");
+			return;
+		}
+
+		for (int i = 0; i < assigned; i++)
+		{
+			GuardHeli& h = s_helis[active[i]];
+
+			h.landingSpot = spots[i];
+			h.mode = HeliMode::Landing;
+			h.modeSince = Now();
+			h.lastTask = 0;
+			h.landedSince = 0;
+			h.taskTarget = 0;
+		}
+
+		if (assigned < (int)active.size())
+			Notify("~b~Bodyguards:~s~ one heli landing; the other remains airborne.");
+		else
+			Notify("~b~Bodyguards:~s~ guard helis landing near you.");
+	}
+
 	void CallGuardHelis()
 	{
 		int want = s_guardCountIdx + 1;
@@ -1429,6 +1746,9 @@ namespace
 		case HeliMode::RappelGoto: return "Moving to rappel";
 		case HeliMode::Rappelling: return "Rappelling";
 		case HeliMode::Leaving: return "Leaving";
+		case HeliMode::Landing: return "Landing";
+		case HeliMode::Landed: return "Landed";
+		case HeliMode::Takeoff: return "Taking off";
 		default: return "Standby";
 		}
 	}
@@ -1541,6 +1861,8 @@ namespace Heli
 			"Guard helis hover over you and their crews rope down to join you. Not while you're flying."));
 		items.push_back(Menu::Action("Reinforce Crew", [] { Reinforce(); },
 			"Refill empty heli seats with fresh crew. The heli must be out of sight or over 150 m away."));
+		items.push_back(Menu::Action("Land Guard Helis", [] { LandGuardHelis(); },
+			"Land guard helicopters near you for 10 seconds, then take off again."));
 		items.push_back(Menu::Action("Dismiss Guard Helis", [] { DismissGuardHelis(); },
 			"Guard helis fly away with their crews. Guards already on the ground stay with you."));
 
