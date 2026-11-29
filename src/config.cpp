@@ -66,6 +66,8 @@ std::string Upper(std::string s)
 DWORD ParseKey(const std::string& raw, DWORD def)
 {
 	std::string s = Upper(raw);
+	if (s == "NONE" || s == "UNBOUND" || s == "OFF")
+		return 0;
 	if (s.empty())
 		return def;
 	if (s.size() == 1 && std::isalnum((unsigned char)s[0]))

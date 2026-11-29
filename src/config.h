@@ -14,10 +14,10 @@ struct Config
 {
 	// Keys
 	DWORD menuKey = VK_F7;
-	DWORD attackKey = 'J';
-	DWORD regroupKey = 'K';
-	DWORD driverKey = 'L';
-	DWORD rappelKey = 'U';
+	DWORD attackKey = 'NONE';
+	DWORD regroupKey = 'NONE';
+	DWORD driverKey = 'NONE';
+	DWORD rappelKey = 'NONE';
 
 	// Guards
 	int modelIndex = 0;
