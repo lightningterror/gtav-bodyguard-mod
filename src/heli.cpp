@@ -1694,10 +1694,17 @@ namespace
 		{
 			if (h.mode == HeliMode::Leaving)
 				continue;
+
+			if (PlayerInside(h.veh))
+			{
+				Notify("~r~Bodyguards:~s~ exit the guard heli before dismissing it.");
+				continue;
+			}
+
 			StartLeaving(h);
 			n++;
 		}
-		Notify(n > 0 ? "~b~Bodyguards:~s~ guard helis leaving." : "~r~Bodyguards:~s~ no guard helis.");
+		Notify(n > 0 ? "~b~Bodyguards:~s~ guard helis leaving." : "~r~Bodyguards:~s~ no guard helis dismissed.");
 	}
 
 	void CallPickup()
