@@ -319,9 +319,9 @@ namespace Guards
 		PED::SET_GROUP_SEPARATION_RANGE(group, 9999.0f);
 		PED::SET_GROUP_FORMATION(group, 0);
 		PED::SET_PED_COMBAT_ATTRIBUTES(g.ped, CA_LEAVE_VEHICLES, TRUE);
+
 		g.waitingIdleSince = 0;
 		g.escortWasHolding = false;
-		g.waitingIdleSince = 0;
 		g.waitingDefending = false;
 		g.state = GuardState::Following;
 		g.escortVeh = 0;

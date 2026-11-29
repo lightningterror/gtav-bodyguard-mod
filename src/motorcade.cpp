@@ -364,6 +364,12 @@ namespace
 		Vehicles::Release(car.veh);
 	}
 
+	bool IsCarOverturned(Vehicle v)
+	{
+		return ENTITY::DOES_ENTITY_EXIST(v) &&
+			!ENTITY::IS_ENTITY_UPRIGHT(v, 75.0f);
+	}
+
 	void ClearConvoyState()
 	{
 		s_haveDest = false;
@@ -468,11 +474,12 @@ namespace
 			return !g || !IsAlive(p) || g->role != Role::MotorcadeCrew;
 		}), car.crew.end());
 
-		if (!ENTITY::DOES_ENTITY_EXIST(car.veh) || !VEHICLE::IS_VEHICLE_DRIVEABLE(car.veh, FALSE))
+		if (!ENTITY::DOES_ENTITY_EXIST(car.veh) || !VEHICLE::IS_VEHICLE_DRIVEABLE(car.veh, FALSE) || IsCarOverturned(car.veh))
 		{
 			AbandonCar(car);
 			return false;
 		}
+
 		if (car.crew.empty())
 		{
 			Vehicles::RemoveUnitBlip(car.blip);

@@ -40,6 +40,7 @@ namespace
 		Vehicle taskTarget = 0;
 		Vehicle chaseVeh = 0;       // Combat target vehicle being chased, 0 when escorting
 		Entity chaseEntity = 0;     // entity the chase task was issued against (driver or vehicle)
+		bool abandoned = false;
 	};
 
 	std::vector<EscortCar> s_cars;
@@ -308,9 +309,47 @@ namespace
 		s_cars.clear();
 	}
 
+	bool IsCarOverturned(Vehicle v)
+	{
+		return ENTITY::DOES_ENTITY_EXIST(v) &&
+			!ENTITY::IS_ENTITY_UPRIGHT(v, 75.0f);
+	}
+
 	void UpdateCar(EscortCar& car, int index, Vehicle pv)
 	{
+		if (car.abandoned)
+			return;
+
 		Ped driver = car.riders[0].ped;
+
+		// Overturned escort car: abandon it instead of repeatedly boarding its crew.
+		if (IsCarOverturned(car.veh))
+		{
+			car.abandoned = true;
+
+			Vehicle wreck = car.veh;
+			Vehicles::Release(wreck);
+
+			for (const Rider& r : car.riders)
+			{
+				Guard* g = Guards::Find(r.ped);
+				if (!g || !IsAlive(r.ped))
+					continue;
+
+				g->escortVeh = 0;
+				g->driving = false;
+				g->needsRetask = false;
+
+				PED::SET_PED_COMBAT_ATTRIBUTES(r.ped, CA_LEAVE_VEHICLES, TRUE);
+
+				if (PED::IS_PED_IN_VEHICLE(r.ped, wreck, FALSE))
+					AI::TASK_LEAVE_VEHICLE(r.ped, wreck, 0);
+
+				Guards::JoinGroup(*g);
+			}
+
+			return;
+		}
 
 		// Boarding: re-issue enter tasks, warp anyone still outside after the deadline.
 		// Riders fighting on foot are left alone (and the deadline re-armed) until their target is gone.
